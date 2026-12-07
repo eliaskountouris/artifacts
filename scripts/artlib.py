@@ -302,7 +302,7 @@ def list_projects() -> list[dict]:
         m["count"] = len(arts)
         m["dir"] = str(d.resolve())
         m["linked"] = d.is_symlink()
-        m["mtime"] = max([d.stat().st_mtime] + [tree_mtime(a) for a in arts])
+        m["mtime"] = max([d.stat().st_mtime] + [shallow_sig(a)[0] for a in arts])
         out.append(m)
     out.sort(key=lambda m: m["mtime"], reverse=True)
     return out
@@ -346,34 +346,109 @@ def tree_mtime(d: Path) -> float:
     return best
 
 
-def list_artifacts(project: str | None = None) -> list[dict]:
+def shallow_sig(d: Path) -> tuple[float, int]:
+    """(newest mtime, entry count) over an artifact's top level, its subdirectories themselves and sketch/.
+    Catches new/rewritten views, atomic writes anywhere one level down (they rename into the folder) and drawings,
+    without walking big trees (rtl/, src/, sim/ ...). Used for card "updated" times and the index version."""
+    best, n = d.stat().st_mtime, 0
+    try:
+        with os.scandir(d) as it:
+            for e in it:
+                n += 1
+                try:
+                    best = max(best, e.stat().st_mtime)
+                except OSError:
+                    pass
+    except OSError:
+        return best, 0
+    sk = d / "sketch"
+    if sk.is_dir():
+        with os.scandir(sk) as it:
+            for e in it:
+                n += 1
+                try:
+                    best = max(best, e.stat().st_mtime)
+                except OSError:
+                    pass
+    return best, n
+
+
+_summary_cache: dict[str, tuple] = {}
+_summary_lock = threading.Lock()
+
+
+def _summary(pd: Path, d: Path) -> dict:
+    """One artifact's card data, cached until its shallow signature changes."""
+    sig = shallow_sig(d)
+    key = str(d)
+    with _summary_lock:
+        hit = _summary_cache.get(key)
+        if hit and hit[0] == sig and hit[1]["project"] == pd.name:
+            return hit[1]
+    m = read_meta(d.name)
+    m["project"] = pd.name          # the directory is the truth
+    m["mtime"] = sig[0]
+    views = list_views(d.name)
+    m["views"] = [{"name": v["name"], "kind": v["kind"], "has_sketch": v["has_sketch"]} for v in views]
+    m["thumb"] = thumbnail(d, views)
+    readme = read_text(d / "README.md", 20000)
+    m["readme_line"] = next((l.lstrip("#").strip() for l in readme.splitlines() if l.strip()), "")
+    m["_search"] = " ".join([m.get("title", ""), m.get("description", ""), " ".join(m.get("tags") or []), d.name, pd.name,
+                             " ".join(v["name"] for v in views), readme, read_text(d / "comments.md", 5000)]).lower()
+    with _summary_lock:
+        _summary_cache[key] = (sig, m)
+    return m
+
+
+def _artifact_dirs(project: str | None = None):
     if not PROJECTS.exists():
-        return []
-    out, seen = [], set()
+        return
+    seen = set()
     for pd in sorted(PROJECTS.iterdir()):
         if not pd.is_dir() or (project and pd.name != project):
             continue
         for d in pd.iterdir():
-            if d.is_dir() and (d / "artifact.json").exists() and d.name not in seen:
+            if d.is_dir() and d.name not in seen and (d / "artifact.json").exists():
                 seen.add(d.name)
-                m = read_meta(d.name)
-                m["project"] = pd.name          # the directory is the truth
-                m["mtime"] = tree_mtime(d)
-                views = list_views(d.name)
-                m["views"] = [{"name": v["name"], "kind": v["kind"], "has_sketch": v["has_sketch"]} for v in views]
-                m["thumb"] = thumbnail(d, views)
-                m["readme"] = read_text(d / "README.md", 4000)
-                m["search"] = " ".join([m.get("title", ""), m.get("description", ""), " ".join(m.get("tags") or []), d.name, m.get("project", ""),
-                                        " ".join(v["name"] for v in views), read_text(d / "README.md", 20000),
-                                        read_text(d / "comments.md", 5000)]).lower()
-                out.append(m)
+                yield pd, d
+
+
+def list_artifacts(project: str | None = None, search_text: bool = False) -> list[dict]:
+    """Card data for every artifact, newest first. `search` (full text) only when search_text=True."""
+    out = []
+    for pd, d in _artifact_dirs(project):
+        m = dict(_summary(pd, d))
+        txt = m.pop("_search")
+        if search_text:
+            m["search"] = txt
+        out.append(m)
     out.sort(key=lambda m: m["mtime"], reverse=True)
     return out
 
 
+def index_version() -> str:
+    """Changes when any artifact card would change (or one is added, moved or removed). Cheap: no deep walks,
+    and nothing outside projects/ (browser profile, logs, trash) counts."""
+    if not PROJECTS.exists():
+        return "0"
+    best, n = PROJECTS.stat().st_mtime, 0
+    for pd in PROJECTS.iterdir():
+        try:
+            best = max(best, pd.stat().st_mtime)
+        except OSError:
+            continue
+        if not pd.is_dir():
+            continue
+        for d in pd.iterdir():
+            if d.is_dir():
+                t, k = shallow_sig(d)
+                best, n = max(best, t), n + k + 1
+    return f"{best:.3f}-{n}"
+
+
 def read_text(p: Path, limit: int) -> str:
     try:
-        return p.read_text(errors="replace")[:limit] if p.is_file() else ""
+        return p.read_text(errors="replace")[:limit]
     except OSError:
         return ""
 
@@ -381,7 +456,7 @@ def read_text(p: Path, limit: int) -> str:
 def search_artifacts(query: str, project: str | None = None) -> list[dict]:
     """All words must appear somewhere in title, description, tags, id, view names, README.md or notes."""
     words = query.lower().split()
-    return [m for m in list_artifacts(project) if all(w in m["search"] for w in words)]
+    return [m for m in list_artifacts(project, search_text=True) if all(w in m["search"] for w in words)]
 
 
 def thumbnail(d: Path, views: list[dict]) -> str | None:

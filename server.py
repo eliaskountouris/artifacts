@@ -135,6 +135,8 @@ API_INDEX = {
         "PUT /api/artifacts/<id>/readme": "{text}", "PUT /api/artifacts/<id>/comments": "{text}",
         "GET /api/trash": "deleted items", "POST /api/trash/<entry>/restore": "restore",
         "GET /api/events?since=&artifact=&project=&limit=": "recent user actions",
+        "GET /api/search?q=&project=": "ids of artifacts whose text contains every word",
+        "GET /api/state?artifact=": "{version (index), artifact (deep version of one artifact)}",
         "GET /a/<id>/<path>": "raw file", "GET /view/<id>/<view>": "rendered view",
     },
 }
@@ -311,7 +313,16 @@ class H(BaseHTTPRequestHandler):
                     return self.send(302, b"", headers={"Location": CDN[name]})
                 return self.err(404, name)
             if path == "/api/state":
-                return self.send(200, {"version": f"{A.tree_mtime(A.WORKSPACE):.3f}" if A.WORKSPACE.exists() else "0"})
+                # index: any card changed (cheap, shallow); artifact: deep version of the one open in the viewer
+                st = {"version": A.index_version()}
+                if q.get("artifact"):
+                    try:
+                        st["artifact"] = f"{A.tree_mtime(A.art_dir(q['artifact'])):.3f}"
+                    except (FileNotFoundError, ValueError):
+                        st["artifact"] = None
+                return self.send(200, st)
+            if path == "/api/search":                 # full text (README, notes ...): ids of matching artifacts
+                return self.send(200, [m["id"] for m in A.search_artifacts(q.get("q", ""), q.get("project"))])
             if path == "/api/config":
                 return self.send(200, {"drawio": DRAWIO_EDITOR, "workspace": str(A.WORKSPACE)})
             if path == "/api/projects":

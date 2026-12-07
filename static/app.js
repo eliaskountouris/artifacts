@@ -72,8 +72,13 @@ function setProject(name) {
   if (!name.startsWith('*')) S.realProject = name;
   localStorage.setItem('artifacts.project', name);
 }
-async function loadIndex() {
-  [S.projects, S.artifacts] = await Promise.all([api('GET', '/api/projects'), api('GET', '/api/artifacts')]);
+async function loadIndex(force = false) {
+  const [projects, artifacts] = await Promise.all([api('GET', '/api/projects'), api('GET', '/api/artifacts')]);
+  const sig = JSON.stringify([projects, artifacts]);
+  S.indexStale = false;
+  if (!force && sig === S.indexSig) return;           // nothing changed: keep the DOM (hover, menus, scroll)
+  S.indexSig = sig;
+  [S.projects, S.artifacts] = [projects, artifacts];
   if (!S.project.startsWith('*') && !S.projects.some(p => p.name === S.project)) setProject(S.projects[0]?.name || 'scratch');
   $('#art-project').innerHTML = S.projects.map(p => `<option value="${esc(p.name)}">${esc(p.title)}</option>`).join('');
   if (S.art) $('#art-project').value = S.art.meta.project;
@@ -100,6 +105,21 @@ S.kinds = new Set(); S.tags = new Set();
 
 /* search: plain words match anywhere (title, description, README, page names, notes); plus
    tag:x  kind:model|page|wave|diagram|notes|image  is:pinned|archived|fresh  project:x */
+const freeWords = words => words.filter(w => !/^[a-z]+:/.test(w)).join(' ');
+let searchTimer = null;
+function fetchHits() {                 // full-text search (README, notes, view names) runs on the server
+  clearTimeout(searchTimer);
+  const q = freeWords((S.query || '').toLowerCase().split(/\s+/).filter(Boolean));
+  if (!q) { S.hits = null; return; }
+  if (S.hits?.q === q) return;
+  searchTimer = setTimeout(async () => {
+    try {
+      const ids = await api('GET', '/api/search?q=' + encodeURIComponent(q));
+      if (freeWords((S.query || '').toLowerCase().split(/\s+/).filter(Boolean)) !== q) return;   // typed on meanwhile
+      S.hits = { q, ids: new Set(ids) }; renderHome();
+    } catch { /* keep the local match */ }
+  }, 150);
+}
 function matches(a, words) {
   for (const w of words) {
     const c = w.indexOf(':');
@@ -109,7 +129,8 @@ function matches(a, words) {
     else if (k === 'kind') { if (!(a.views || []).some(x => x.kind === v || (KIND_LABEL[x.kind] || '').startsWith(v))) return false; }
     else if (k === 'is') { if (!({ pinned: a.pinned, archived: a.archived, fresh: isFresh(a) })[v]) return false; }
     else if (k === 'project') { if (!a.project.includes(v)) return false; }
-    else if (!(a.search || a.title.toLowerCase()).includes(w)) return false;
+    else if (S.hits?.q === freeWords(words)) { if (!S.hits.ids.has(a.id)) return false; }
+    else if (![a.title, a.description, a.id, ...(a.tags || [])].join(' ').toLowerCase().includes(w)) return false;
   }
   return true;
 }
@@ -207,7 +228,9 @@ function renderHome() {
   $$('#layout button').forEach(b => b.classList.toggle('on', b.dataset.layout === S.layout));
 
   const grid = $('#art-grid');
-  grid.className = 'layout-' + S.layout;
+  const scopeKey = [S.project, q, S.layout, S.sort, [...S.kinds], [...S.tags]].join('|');
+  grid.className = 'layout-' + S.layout + (scopeKey === S.lastScopeKey ? ' static' : '');
+  S.lastScopeKey = scopeKey;
   grid.innerHTML = list.length ? '' : `<div class="empty-grid">${q || S.kinds.size || S.tags.size ? 'Nothing matches.' :
     smart ? 'Nothing here yet.' : 'No artifacts in this project yet. Click <b>New artifact</b>, paste a screenshot, or ask an agent (<code>artifacts new</code> from the project repo).'}</div>`;
   const showProj = q || smart;
@@ -224,7 +247,7 @@ function renderHome() {
     const thumb = a.thumb
       ? `<div class="thumb"><img loading="lazy" src="/a/${a.id}/${a.thumb.split('/').map(encodeURIComponent).join('/')}?t=${Math.floor(a.mtime)}" alt=""></div>`
       : `<div class="thumb none"><div><b class="k-${mainKind}" style="color:var(--k)">${esc(KIND_LABEL[mainKind] || 'empty')}</b>${a.views?.length ? esc(shortName(a.views[0].name)) : 'no views yet'}</div></div>`;
-    const desc = a.description || readmeLine(a.readme);
+    const desc = a.description || a.readme_line || '';
     card.innerHTML = `${thumb}<button class="pin" title="${a.pinned ? 'Unpin' : 'Pin'}">${a.pinned ? '★' : '☆'}</button><div class="body">
       <div class="title">${esc(a.title)}</div>
       ${desc ? `<div class="desc">${esc(desc)}</div>` : ''}
@@ -375,7 +398,7 @@ function toast(msg, err = false) {
   $('#toasts').appendChild(t);
   setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 220); }, 2200);
 }
-$('#search').addEventListener('input', e => { S.query = e.target.value.trim(); renderHome(); });
+$('#search').addEventListener('input', e => { S.query = e.target.value.trim(); fetchHits(); renderHome(); });
 $('#search').placeholder = 'Search everything…  try tag:axi  kind:model  is:pinned';
 addEventListener('keydown', e => {      // "/" focuses search on the browser screen
   if (e.key === '/' && !$('#home').hidden && !e.target.closest('input,textarea,select')) { e.preventDefault(); $('#search').focus(); }
@@ -415,7 +438,7 @@ async function showHome() {
   if (S.art) await closeViewer();
   $('#viewer').hidden = true; $('#home').hidden = false;
   document.title = 'artifacts';
-  renderHome();
+  if (S.indexStale) await loadIndex(true); else renderHome();
 }
 $('#btn-back').onclick = () => goHome(S.art?.meta.project);
 $('#crumb-proj').onclick = e => { e.preventDefault(); goHome(S.art?.meta.project); };
@@ -1644,11 +1667,18 @@ async function refreshArtifact() {
 }
 async function poll() {
   try {
-    const { version } = await api('GET', '/api/state');
-    if (version !== S.version) {
+    const open = S.art && !$('#viewer').hidden ? S.art.meta.id : '';
+    const st = await api('GET', '/api/state' + (open && !VIEW ? '?artifact=' + encodeURIComponent(open) : ''));
+    if (st.version !== S.version) {
       const first = S.version === null;
-      S.version = version;
-      if (!first) { if (!VIEW) await loadIndex(); await refreshArtifact(); }
+      S.version = st.version;
+      if (!first && !VIEW) { if (!$('#home').hidden) await loadIndex(); else S.indexStale = true; }
+      if (!first && VIEW) await refreshArtifact();       // viewer links: the state is that one artifact's
+    }
+    if (open && !VIEW && st.artifact !== undefined && st.artifact !== S.artVersion) {
+      S.artVersion = st.artifact; S.artVersionId = open;
+      await refreshArtifact();     // also on the first poll after opening: catches writes made while it loaded
+                                   // (no-op when the payload is unchanged)
     }
   } catch { /* server restarting */ }
   setTimeout(poll, 1200);

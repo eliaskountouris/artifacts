@@ -96,6 +96,9 @@ code { background: var(--panel3); padding: 1px 5px; border-radius: 4px; font-fam
   display: flex; flex-direction: column; box-shadow: var(--shadow-1);
   transition: transform var(--med) var(--spring), box-shadow var(--med) var(--ease), border-color var(--fast) var(--ease);
   animation: card-in 260ms var(--ease) both; animation-delay: calc(var(--i, 0) * 18ms); }
+#art-grid.static .card { animation: none; }
+#art-grid .card { content-visibility: auto; contain-intrinsic-size: auto 260px; }
+#art-grid.layout-list .card { contain-intrinsic-size: auto 64px; }
 @keyframes card-in { from { opacity: 0; transform: translateY(6px) scale(.985); } }
 .card:hover { transform: translateY(-3px); box-shadow: var(--shadow-3); border-color: var(--line2); }
 .card:active { transform: translateY(-1px) scale(.99); transition-duration: 80ms; }

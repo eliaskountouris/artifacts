@@ -592,7 +592,7 @@ def cmd_search(a):
     hits = A.search_artifacts(" ".join(a.words), A.slugify(a.project) if a.project else None)
     rows = []
     for m in hits:
-        desc = m.get("description") or next((l.strip("# ").strip() for l in m.get("readme", "").splitlines() if l.strip()), "")
+        desc = m.get("description") or m.get("readme_line", "")
         rows.append({"id": m["id"], "project": m["project"], "title": m.get("title", ""), "description": desc})
     emit(rows, [f"{r['id']:34s} [{r['project']}] {r['title'][:40]:40s} {r['description'][:60]}" for r in rows] or "(no matches)")
 
