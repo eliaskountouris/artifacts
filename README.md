@@ -27,9 +27,10 @@ agents read back.
   Back with ← or Backspace.
 - **Projects**: a project holds many artifacts, and each artifact mixes pages, models, waveforms, diagrams,
   images and LaTeX. A project is a directory of artifacts
-  (`workspace/projects/<name>/`), and it can be a symlink into a repo so the artifacts are versioned with the
-  code (`artifacts project new NAME --link <repo>/artifacts`). Agents working in a git repo file their
-  artifacts under that repo's project automatically.
+  (`workspace/projects/<name>/`). Agents working in a git repo get a project *named after* that repo
+  automatically; the artifacts still live in the local `workspace/`, which is gitignored and never pushed
+  (see `workspace/README.md`). Opt-in per project: `artifacts project new NAME --link <repo>/artifacts` makes
+  the project a symlink into your own repo so you can version those artifacts with your code.
 - **HTML pages** (the main type): exploration pages, design reviews and explainers written to the same rules
   as claude.ai artifacts, so they move both ways.
 - **draw.io diagrams**: block, SoC and pipeline diagrams, editable in place. The view is a live draw.io canvas

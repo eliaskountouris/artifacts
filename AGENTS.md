@@ -40,8 +40,9 @@ artifacts url "$id"                                        # give this link to t
 ## Workflow
 
 1. **Continue before creating**: `artifacts search WORDS` or `artifacts ls --project P`.
-2. `artifacts new "Title" -d "purpose" [--tag T]` prints the id and directory. The project defaults to the git
-   repo you're in (else `scratch`); override with `--project P`. One project per piece of work; several small
+2. `artifacts new "Title" -d "purpose" [--tag T]` prints the id and directory. The project defaults to a project
+   *named after* the git repo you're in (else `scratch`); override with `--project P`. The files still live in
+   the local workspace, not in that repo. One project per piece of work; several small
    artifacts beat one giant one. Ids are unique across projects, so other commands take just the id.
    Versioned with a repo: `artifacts project new P --link <repo>/artifacts`. Move one: `artifacts mv ID P`.
 3. Write view files **directly into the directory `new` / `artifacts path ID` prints** (it may be a symlink into a
@@ -74,8 +75,14 @@ artifacts url "$id"                                        # give this link to t
 
 Layout: `~/Desktop/projects/artifacts/workspace/projects/<project>/<id>/`, with `artifact.json` (title,
 description, tags, main view), the views, `README.md`, and the user's layers: `sketch/` (drawings), `sim/`
-(model runs), `tex/` (LaTeX of drawing pages), `pastes/`, `ink/`, `comments.md`, `FEEDBACK.md`. Never delete
-anything there; the user's drawings are their data. Only when the user explicitly asks: `artifacts rm ID [VIEW]`
+(model runs), `tex/` (LaTeX of drawing pages), `pastes/`, `ink/`, `comments.md`, `FEEDBACK.md`.
+
+**Artifacts are local and never go to git.** `workspace/` is gitignored on purpose (only its README is tracked):
+writing a file there *is* saving it. Don't `git add`, commit or push artifacts (not to this repo, not to the repo
+you're working in), and don't copy them into a repo to keep them. Only if the user asks to version a project with
+their code: `artifacts project new P --link <their-repo>/artifacts`; committing there stays their decision.
+
+Never delete anything there; the user's drawings are their data. Only when the user explicitly asks: `artifacts rm ID [VIEW]`
 / `artifacts project rm NAME` move things to `workspace/.trash` (`artifacts trash`, `artifacts restore ENTRY`).
 
 ## View types
@@ -377,7 +384,8 @@ spans y = (k-1)*1056 .. k*1056). The viewer's **Handwriting | LaTeX** switch con
 - **Security invariants**: writes need the `X-Artifacts: 1` header; uploads can never create `.py` files
   (`artlib.UPLOAD_KINDS`); agent HTML runs sandboxed without same-origin. JSON the server may read concurrently
   is written through `artlib.atomic_write`.
-- `workspace/` is user data (gitignored): never delete artifacts or drawings. Test with a scratch workspace:
+- `workspace/` is user data (gitignored except `workspace/README.md`): never commit, push or delete artifacts or
+  drawings. Test with a scratch workspace:
   `ARTIFACTS_WORKSPACE=<scratch dir> python3 server.py --port 8799`.
 - **This file is the agent contract.** If you change the file layout, CLI, artsim API or a viewer behaviour
   agents rely on, update Part 1 in the same change. `.claude/skills/artifacts/SKILL.md` only points here.

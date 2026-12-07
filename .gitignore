@@ -1,5 +1,6 @@
-# User data: artifacts, drawings, editor key, share tokens. Never committed.
-workspace/
+# User data: artifacts, drawings, editor key, share tokens. Never committed (see workspace/README.md).
+workspace/*
+!workspace/README.md
 
 # Fetched by vendor.sh (the server falls back to the CDN without it)
 static/vendor/
