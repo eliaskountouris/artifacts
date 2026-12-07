@@ -7,9 +7,9 @@ description: Work with the user's local `artifacts` viewer. Use whenever the use
 
 The full contract is `~/Desktop/projects/artifacts/AGENTS.md`. Read the sections you need before acting:
 
-- `artifacts guide` prints all of it; `artifacts guide TOPIC` prints one section. Topics: `quick` (start),
+- `artifacts guide` prints all of it; `artifacts guide TOPIC` prints one section. Topics: `quick` (start), `cli`,
   `workflow`, `views`, `html`, `diagrams`, `models`, `waveforms`, `rtl`, `feedback`, `latex`, `revising`.
-- CLI: `artifacts` (or `~/Desktop/projects/artifacts/artifacts`); `artifacts -h` lists commands.
+- CLI: `artifacts` (or `~/Desktop/projects/artifacts/artifacts`); `artifacts` alone lists commands; `artifacts help CMD` shows examples; `--json` on any command; errors say `error:` + `hint:`.
 
 Non-negotiables (details in AGENTS.md):
 

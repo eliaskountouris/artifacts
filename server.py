@@ -119,6 +119,27 @@ def queue_composite(aid, view, tab):
     _jobs.put(job)
 
 
+API_INDEX = {
+    "about": "artifacts viewer API. Agents: prefer the `artifacts` CLI (same operations, better errors). Writes need "
+             "the header `X-Artifacts: 1`. Errors are JSON {error}. 400 bad input, 403 no access, 404 not found.",
+    "endpoints": {
+        "GET /api/projects": "projects", "POST /api/projects": "create {name, title?, description?}",
+        "PATCH /api/projects/<name>": "rename {title?, description?}", "DELETE /api/projects/<name>": "to trash",
+        "GET /api/artifacts?project=": "artifacts", "POST /api/artifacts": "create {title, description?, tags?, project?}",
+        "GET /api/artifacts/<id>": "metadata, views, comments, ink",
+        "PATCH /api/artifacts/<id>": "{title?, description?, main?, tags?, project?, pinned?, archived?}",
+        "DELETE /api/artifacts/<id>": "to trash", "DELETE /api/artifacts/<id>/views?view=": "one view to trash",
+        "POST /api/artifacts/<id>/views": "new view {kind, title}", "PUT /api/artifacts/<id>/file?path=": "write a text view {text}",
+        "PUT /api/artifacts/<id>/sketch?view=&tab=": "save a drawing layer", "POST /api/artifacts/<id>/sim/run?view=": "run a model {params}",
+        "POST /api/artifacts/<id>/sim/wave?view=": "write a generated waveform", "GET /api/artifacts/<id>/links": "share links",
+        "PUT /api/artifacts/<id>/readme": "{text}", "PUT /api/artifacts/<id>/comments": "{text}",
+        "GET /api/trash": "deleted items", "POST /api/trash/<entry>/restore": "restore",
+        "GET /api/events?since=&artifact=&project=&limit=": "recent user actions",
+        "GET /a/<id>/<path>": "raw file", "GET /view/<id>/<view>": "rendered view",
+    },
+}
+
+
 class H(BaseHTTPRequestHandler):
     server_version = "artifacts/0.2"
 
@@ -175,7 +196,7 @@ class H(BaseHTTPRequestHandler):
         path, q = unquote(u.path), {k: v[-1] for k, v in parse_qs(u.query).items()}
         try:
             if method not in ("GET", "HEAD") and self.headers.get("X-Artifacts") != "1":
-                return self.err(403, "missing X-Artifacts header")
+                return self.err(403, "writes need the header `X-Artifacts: 1` (blocks cross-site requests); GET /api lists endpoints")
             m = re.fullmatch(r"/v/([A-Za-z0-9_-]{8,})(/.*)?", u.path)
             if m:
                 return self.route_viewer(method, m.group(1), unquote(m.group(2) or ""), q)
@@ -300,6 +321,8 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/events":
                 return self.send(200, A.read_events(q.get("since"), q.get("artifact"), int(q.get("limit", 50)),
                                                     q.get("project")))
+            if path == "/api":
+                return self.send(200, API_INDEX)
             if path == "/api/trash":
                 return self.send(200, A.list_trash())
             if path == "/api/hw-backends":

@@ -7,7 +7,7 @@ agent. Part 1 is for using artifacts from any project; part 2 is for changing th
 
 From another repo, print one section with `artifacts guide TOPIC` (e.g. `artifacts guide models`), or all of it
 with `artifacts guide`. The CLI is `artifacts` (if it isn't on PATH: `~/Desktop/projects/artifacts/artifacts`);
-`artifacts -h` lists every command.
+`artifacts` alone lists every command, `artifacts help CMD` shows one with examples (see [CLI](#cli)).
 
 ---------------------------------------------------------------------------------------------------------------
 
@@ -25,7 +25,17 @@ with `artifacts guide`. The CLI is `artifacts` (if it isn't on PATH: `~/Desktop/
 | "convert my handwriting", "fix the LaTeX of my notes" | [Handwriting and LaTeX](#handwriting-and-latex) |
 
 Viewer: http://127.0.0.1:8765 (`artifacts serve`). You never need the server to write or read files; it only
-renders. Everything you write into an artifact directory shows up live.
+renders (and `snapshot` starts it when needed). Everything you write into an artifact directory shows up live.
+
+The whole loop, end to end:
+
+```sh
+id=$(artifacts new "Cache sizing" -d "L1 hit rate vs size" --project myrepo | head -1)
+dir=$(artifacts path "$id")
+# write $dir/sizing.html (see HTML pages) and $dir/README.md (finding + keywords)
+artifacts snapshot "$id" sizing.html -o /tmp/sizing.png   # then open /tmp/sizing.png and check it
+artifacts url "$id"                                        # give this link to the user
+```
 
 ## Workflow
 
@@ -40,10 +50,27 @@ renders. Everything you write into an artifact directory shows up live.
    (part numbers, block and signal names, protocols, clocks). Search (browser and `artifacts search`) matches
    it with the title, description, tags, page names and notes. Keep it current.
 5. `artifacts main ID VIEW` sets the tab that opens first.
-6. **Look before you report**: `artifacts snapshot ID VIEW -o /tmp/x.png [--tab T] [--frame N]`, open the PNG,
-   fix collisions, clipped labels and empty space.
+6. **Look before you report**: `artifacts snapshot ID [VIEW] -o /tmp/x.png [--tab T] [--frame N]` (VIEW defaults
+   to the main view; the viewer is started if needed), open the PNG, fix collisions, clipped labels and empty space.
 7. Give the user `artifacts url ID`. To share: `artifacts link ID [VIEW]` prints a read-only viewer link (others
    can open it only while the server runs with `serve --lan`); `--editor` gives the editing link.
+
+## CLI
+
+- `artifacts` alone: every command, grouped by task. `artifacts help CMD` / `CMD -h`: options and examples.
+  `artifacts status`: is the viewer running, which optional tools (firefox, rsvg-convert, pyslang, PIL,
+  handwriting backends) work.
+- `--json` (anywhere on the line) makes any command print JSON on stdout: `new` gives `{id, dir, url}`, `ls`,
+  `show`, `look`, `run` (`{cycles, checks, failures, failed: [...]}`), `snapshot` (`{image}`) and the rest give
+  what they print. Errors become `{"ok": false, "error", "hint", "exit"}`.
+- Exit codes: 0 ok; 1 model checks failed (`run --check`, `wave --check`, `link-model`); 2 any error. Errors are
+  one line on stderr starting `error:`, usually followed by `hint:` with the next command to try. Advice such
+  as `next: ...` also goes to stderr, so stdout stays clean for `$(...)`.
+- Ids: any unique prefix works (`artifacts show serv` resolves to `serv-cpu-architecture`; a typo suggests close
+  matches). Views: the name with or without its extension (`datapath` = `datapath.drawio`); commands that take
+  a view default to the main view (or to the only model / draw.io view for `run`, `wave`, `dump`).
+- Content from stdin: `... | artifacts add ID - --as page.html`, `... | artifacts set-latex ID INK -`.
+- `add` refuses to replace a view the user drew on and tells you the `-v2` name to use instead.
 
 Layout: `~/Desktop/projects/artifacts/workspace/projects/<project>/<id>/`, with `artifact.json` (title,
 description, tags, main view), the views, `README.md`, and the user's layers: `sketch/` (drawings), `sim/`

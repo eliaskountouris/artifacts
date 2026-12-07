@@ -75,7 +75,7 @@ section (models, waveforms, rtl, feedback, latex, ...). Claude Code also gets th
 `CLAUDE.md` imports `AGENTS.md`. In another repo, one line in its AGENTS.md is enough: "Visual artifacts and
 hardware models: run `artifacts guide` first."
 
-Tools: `artifacts -h` (CLI), `scripts/artsim.py` (model library), `scripts/drawio.py` (diagram builder +
+Tools: `artifacts` (CLI: run it alone for the command overview, `--json` for machine output), `scripts/artsim.py` (model library), `scripts/drawio.py` (diagram builder +
 `dump`), `scripts/pipeline2drawio.py` (pipeline YAML → draw.io), `scripts/hw2latex.py`.
 
 Models and RTL:
