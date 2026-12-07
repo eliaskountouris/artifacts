@@ -1,0 +1,3 @@
+# Only for `artifacts rtl` (slang elaboration). Install into .rtl-venv:
+#   python3 -m venv .rtl-venv && .rtl-venv/bin/pip install -r requirements-rtl.txt
+pyslang==12.2.0

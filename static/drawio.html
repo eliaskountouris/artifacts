@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>draw.io</title>
+<style>
+/* In-place draw.io editor (mxGraph from the draw.io viewer bundle). The viewer's left tool bar inserts shapes;
+   select / move / resize / double-click to edit labels here; a context bar styles the selection. */
+[hidden]{display:none!important}
+html,body{margin:0;background:#fff;font:13px/1.4 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#14161a}
+#graph{position:relative;overflow:hidden;outline:none;min-width:100vw;min-height:100vh}
+body:not(.shot) #graph{background-image:linear-gradient(#f1f3f6 1px,transparent 1px),linear-gradient(90deg,#f1f3f6 1px,transparent 1px);background-size:10px 10px}
+#insert{position:absolute;inset:0;cursor:crosshair;z-index:5}
+#insert .ghost{position:absolute;border:1.5px dashed #2563eb;background:rgba(37,99,235,.06);border-radius:6px;pointer-events:none}
+#insert svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#fmt{position:absolute;z-index:6;display:flex;gap:2px;align-items:center;padding:4px;background:#fff;border:1px solid #d1d5db;
+  border-radius:9px;box-shadow:0 6px 18px rgba(15,23,42,.14);white-space:nowrap}
+#fmt button{font:inherit;font-size:12px;min-width:26px;height:26px;padding:0 6px;border:1px solid transparent;border-radius:6px;
+  background:none;color:#14161a;cursor:pointer}
+#fmt button:hover{background:#f1f5f9;border-color:#e2e8f0}
+#fmt .sw{min-width:18px;width:18px;height:18px;padding:0;border-radius:4px;border:1.5px solid var(--s);background:var(--f)}
+#fmt .sw:hover{outline:2px solid #2563eb;outline-offset:1px}
+#fmt .sep{width:1px;height:18px;background:#e5e7eb;margin:0 4px}
+#fmt .ek{font-size:11px}
+#banner{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:9;padding:8px 12px;border-radius:8px;background:#fef3c7;
+  color:#78350f;display:flex;gap:8px;align-items:center;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+#banner button{font:inherit;padding:3px 9px;border:1px solid #d6b656;border-radius:6px;background:#fff;cursor:pointer}
+</style>
+<script>/*CONFIG*/</script>
+<script src="/vendor/drawio-viewer.min.js"></script>
+</head>
+<body>
+<div id="graph" tabindex="0"></div>
+<div id="fmt" hidden></div>
+<div id="banner" hidden><span>The diagram changed on disk while you had unsaved edits.</span>
+  <button id="take-disk">Load theirs</button><button id="keep-mine">Keep mine</button></div>
+<script src="/static/drawio-edit.js"></script>
+</body>
+</html>

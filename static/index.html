@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>artifacts</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/vendor/katex.min.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- ============ browser: projects > artifacts ============ -->
+<div id="home" class="screen" hidden>
+  <header class="home-head">
+    <span class="logo">artifacts</span>
+    <input id="search" type="search" placeholder="Search all artifacts…" autocomplete="off">
+    <span class="spacer"></span>
+    <span class="hint">paste a screenshot to start a new artifact</span>
+  </header>
+  <div class="home-body">
+    <aside id="proj-pane">
+      <ul id="smart-list" class="list"></ul>
+      <h3>Projects <button id="btn-new-project" class="mini" title="New project">＋</button></h3>
+      <ul id="project-list" class="list"></ul>
+      <ul id="trash-list" class="list"></ul>
+      <p class="hint pane-hint">Drag an artifact onto a project to move it. Right-click to rename or delete.</p>
+    </aside>
+    <section id="art-pane">
+      <div class="pane-head">
+        <div><h1 id="proj-title"></h1><div id="proj-meta" class="dir"></div></div>
+        <span class="spacer"></span>
+        <button id="btn-new" class="primary" title="New blank artifact in this project">+ New artifact</button>
+      </div>
+      <div class="toolbar">
+        <div id="filters"></div>
+        <span class="spacer"></span>
+        <label class="sortlbl">Sort <select id="sort"></select></label>
+        <div id="layout" class="seg"><button data-layout="grid" title="Grid">▦</button><button data-layout="list" title="List">☰</button></div>
+      </div>
+      <div id="art-grid"></div>
+    </section>
+  </div>
+</div>
+
+<!-- ============ viewer: one artifact ============ -->
+<div id="viewer" class="screen" hidden>
+  <header id="vbar">
+    <button id="btn-back" title="Back to projects (Backspace)">←</button>
+    <div id="crumb"><a id="crumb-proj" href="#"></a><span class="sep">/</span><b id="crumb-title"></b></div>
+    <div id="view-tabs" role="tablist"></div>
+    <div class="popwrap">
+      <button id="btn-addview" title="New page in this artifact">+</button>
+      <div id="pop-add" class="pop pop-left" hidden>
+        <h3>New page</h3>
+        <div class="addlist">
+          <button data-kind="page"><b>Drawing page</b><span>letter size with a light grid · Handwriting | LaTeX</span></button>
+          <button data-kind="canvas"><b>Blank canvas</b><span>a wide white board to sketch on</span></button>
+          <button data-kind="drawio"><b>draw.io diagram</b><span>blocks and wires, edit in place</span></button>
+          <button data-kind="wavedrom"><b>Timing diagram</b><span>WaveDrom, edit the source</span></button>
+          <button data-kind="html"><b>HTML page</b><span>empty page for an agent to fill</span></button>
+          <button data-kind="markdown"><b>Markdown page</b><span>for an agent to fill</span></button>
+        </div>
+        <p class="hint">Models (.sim.py) come from Python in your repo: ask an agent, or <code>artifacts link-model</code>.</p>
+      </div>
+    </div>
+    <span class="spacer"></span>
+    <div class="group" id="zoom-group">
+      <button id="btn-zoomout" title="Zoom out (-)">−</button>
+      <span id="zoom-val">100%</span>
+      <button id="btn-zoomin" title="Zoom in (+)">+</button>
+      <button id="btn-fit" title="Fit (0)">Fit</button>
+    </div>
+    <button id="btn-drawio" hidden title="Open the full draw.io app for this diagram (more shapes, layers, pages)">Open in draw.io</button>
+    <span id="status"></span>
+    <div class="popwrap" hidden>
+      <button id="btn-ink" title="Handwriting → LaTeX: draw a box with ∑ (M) or open the pad (K)">∑<span id="ink-count" class="count"></span></button>
+      <div id="pop-ink" class="pop" hidden>
+        <h3>Handwriting → LaTeX <button id="btn-mathpad" class="mini" title="Open math pad (K)">✎ pad</button></h3>
+        <ul id="ink-list" class="ink-list"></ul>
+      </div>
+    </div>
+    <div class="popwrap" hidden>
+      <button id="btn-notes" title="Notes for the agent (they land in FEEDBACK.md)">Notes<span id="notes-dot" class="count"></span></button>
+      <div id="pop-notes" class="pop" hidden>
+        <h3>Notes for the agent</h3>
+        <textarea id="comments" placeholder="Anything the agent should know about this artifact…"></textarea>
+      </div>
+    </div>
+    <div class="popwrap">
+      <button id="btn-share" title="Viewer link (read-only, exactly this view) and editor link">Share</button>
+      <div id="pop-share" class="pop" hidden>
+        <h3>Share</h3>
+        <label class="field">Viewer link · read-only, only this artifact, opens exactly what you see now
+          <span class="linkrow"><input id="link-viewer" readonly><button id="copy-viewer">Copy</button></span></label>
+        <label class="field">Editor link · same URL with /e/: opens the editor (on this machine, or a signed-in browser)
+          <span class="linkrow"><input id="link-editor" readonly><button id="copy-editor">Copy</button></span></label>
+        <p class="hint" id="share-hint"></p>
+        <button id="btn-revoke" class="mini" title="Old viewer links for this artifact stop working; a new one is made">Revoke links</button>
+      </div>
+    </div>
+    <div class="popwrap">
+      <button id="btn-info" title="Title, description, README, project">⋯</button>
+      <div id="pop-info" class="pop" hidden>
+        <h3>Artifact</h3>
+        <label class="field">Title<input id="art-title" type="text"></label>
+        <label class="field">Description<input id="art-desc" type="text" placeholder="one line: what this is for"></label>
+        <label class="field">README <span class="hint">searched from the project browser · Markdown</span>
+          <textarea id="art-readme" placeholder="What this explores, decisions, keywords (part numbers, block names, protocols)…"></textarea></label>
+        <label class="row">project <select id="art-project" title="Move this artifact (and its drawings) to another project"></select></label>
+        <div id="art-dir" class="dir"></div>
+      </div>
+    </div>
+  </header>
+  <div class="vbody">
+<nav id="rail" aria-label="Drawing tools">
+  <div id="tools">
+    <button data-tool="cursor" title="Cursor: click and use the artifact (C, Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6.5 1.8L9.5 19z"/></svg></button>
+    <button data-tool="hand" title="Pan (V, or hold Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 11V4a1.5 1.5 0 0 1 3 0v7M14 11V5.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.5a6 6 0 0 1-5-2.7L3.6 14.6a1.5 1.5 0 0 1 2.5-1.7L8 15"/></svg></button>
+    <button data-tool="select" title="Select / move / delete (S)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3 3"/></svg></button>
+    <hr>
+    <button data-tool="pen" title="Pen (P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4.2-1L19 8.2a2.1 2.1 0 0 0-3-3L5.1 15.9z"/></svg></button>
+    <button data-tool="highlighter" title="Highlighter (H)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l-5 5v3h3l5-5M9 11l6-6 4 4-6 6zM14 20h6"/></svg></button>
+    <button data-tool="eraser" title="Stroke eraser (E, or right-drag)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4l4 4L10 18H6l-2-2zM12.5 7.5l4 4M10 20h10"/></svg></button>
+    <hr>
+    <button data-tool="line" title="Line (L)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5"/></svg></button>
+    <button data-tool="arrow" title="Arrow (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5M10 5h9v9"/></svg></button>
+    <button data-tool="rect" title="Rectangle (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1"/></svg></button>
+    <button data-tool="ellipse" title="Ellipse (O)"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="8.5" ry="6.5"/></svg></button>
+    <button data-tool="text" title="Text note (T)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg></button>
+  </div>
+  <div id="dtools" hidden>
+    <hr>
+    <div class="rail-label">draw.io</div>
+    <button data-dtool="box" title="draw.io: Block (rounded box)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/></svg></button>
+    <button data-dtool="reg" title="draw.io: Register / plain rectangle"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12"/></svg></button>
+    <button data-dtool="op" title="draw.io: Operator (circle)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 8.5v7M8.5 12h7"/></svg></button>
+    <button data-dtool="mem" title="draw.io: Memory (cylinder)"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11"/></svg></button>
+    <button data-dtool="fifo" title="draw.io: FIFO"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10"/><path d="M6 7v10M18 7v10"/></svg></button>
+    <button data-dtool="mux" title="draw.io: Mux (trapezoid)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3l8 4v10l-8 4z"/></svg></button>
+    <button data-dtool="text" title="draw.io: Text label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7V5h12v2M12 5v14M9.5 19h5"/></svg></button>
+    <button data-dtool="note" title="draw.io: Note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h12l4 4v12H4z M16 4v4h4"/></svg></button>
+    <button data-dtool="group" title="draw.io: Group / stage (container)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg></button>
+    <button data-dtool="edge" title="draw.io: Connector: drag from one block to another"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M7 18h5V6h5"/></svg></button>
+  </div>
+  <hr>
+  <div id="colors" title="Colour (1–7)"></div>
+  <div id="width-box" title="Stroke width ([ / ], or scroll here)">
+    <button id="width-dn" class="tiny">−</button><span id="width-dot"><i></i></span><button id="width-up" class="tiny">+</button>
+    <span id="width-val">3</span>
+  </div>
+  <div class="rail-spacer"></div>
+  <button id="btn-undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+  <button id="btn-redo" title="Redo (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+  <button id="btn-toggle" title="Show / hide drawings (X)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+  <button id="btn-clear" title="Clear the drawing on this view / tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+</nav>
+    <main id="main">
+      <div id="texbar" class="tex-bar" hidden>
+        <div id="texseg" class="seg" title="Switch between the handwriting and its LaTeX document">
+          <button data-m="ink" class="on">Handwriting</button><button data-m="tex">LaTeX</button></div>
+        <span id="tex-status" class="tex-status"></span>
+        <span class="spacer"></span>
+        <span id="tex-tools" hidden>
+          <div class="seg" id="tex-view"><button data-v="page" class="on">Page</button><button data-v="src">Source</button></div>
+          <button id="tex-copy" title="Copy the LaTeX source">Copy</button>
+        </span>
+        <button id="tex-addpage" class="editor-only" title="Add a letter page below (also happens when you write past the bottom edge)" hidden>+ Page</button>
+        <button id="tex-convert" class="primary editor-only" title="Convert the whole page (drawing + ink) to LaTeX">Convert page</button>
+      </div>
+      <div id="texpane" hidden>
+        <div class="tex-scroll">
+          <div id="tex-page" class="tex-pages"></div>
+          <pre id="tex-src" class="tex-src" hidden></pre>
+        </div>
+      </div>
+      <div id="viewport">
+        <div id="empty"><h2>No views yet</h2><p>Paste a screenshot (Ctrl+V), drop files, or ask an agent to add a page.</p></div>
+        <div id="stage" hidden>
+          <div id="viewlayer"></div>
+          <canvas id="cv-committed"></canvas>
+          <canvas id="cv-live"></canvas>
+        </div>
+      </div>
+    </main>
+  </div>
+  <footer id="vfoot" title="Click to copy the path"><span id="vfoot-dir"></span><span id="vfoot-view"></span><span class="spacer"></span><span id="vfoot-hint" class="hint">click to copy</span></footer>
+</div>
+
+<div id="ctxmenu" class="menu" hidden></div>
+<div id="toasts"></div>
+<div id="dropzone" hidden>Drop to add</div>
+
+<dialog id="mathpad">
+  <form method="dialog" class="pad-head">
+    <b>Math pad</b>
+    <span class="hint">write with pen or mouse · right-click / E to erase · Enter to convert</span>
+    <span class="spacer"></span>
+    <button type="button" id="pad-undo">↶</button>
+    <button type="button" id="pad-erase" title="Toggle eraser">⌫</button>
+    <button type="button" id="pad-clear">Clear</button>
+    <button type="button" id="pad-convert" class="primary">Convert → LaTeX</button>
+    <button value="close">✕</button>
+  </form>
+  <canvas id="pad-canvas" width="1400" height="600"></canvas>
+</dialog>
+
+<dialog id="drawio"><div id="drawio-body"></div></dialog>
+
+<script src="/vendor/marked.min.js"></script>
+<script src="/vendor/katex.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

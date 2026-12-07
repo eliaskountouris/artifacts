@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaveDrom</title>
+<style>
+/* A WaveDrom editor: the rendered timing diagram on top, its source underneath. Draw on the waveform in the
+   viewer for the agent, or edit the source yourself; both end up in the same .wave.json file. */
+:root{color-scheme:light;--ink:#14161a;--dim:#6b7280;--rule:#e5e7eb;--panel:#f8fafc;--accent:#ff4a1c;--ok:#15803d}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#fff;color:var(--ink);font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.mono,textarea{font-family:ui-monospace,"JetBrains Mono",Menlo,monospace}
+header{display:flex;align-items:center;gap:10px;padding:10px 20px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+h1{margin:0;font-size:15px;font-weight:600}
+.status{font-size:12px;color:var(--dim)}
+.status.dirty{color:#b45309}.status.err{color:#b42300}.status.ok{color:var(--ok)}
+.spacer{flex:1}
+button,select{font:inherit;font-size:13px;padding:4px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}button.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+button:disabled{opacity:.4;cursor:default}
+#wave{padding:24px 20px 20px;overflow-x:auto}
+#wave svg{display:block;height:auto}
+#wave .error{color:#b42300;font-family:ui-monospace,monospace;white-space:pre-wrap;padding:12px;background:#fff1ee;border-radius:6px}
+#gen{margin:0 20px 10px;padding:7px 12px;border-radius:6px;font-size:12.5px;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}
+#gen.stale{background:#fef3c7;color:#78350f;border-color:#fcd34d}#gen.edited{background:#fee2e2;color:#7f1d1d;border-color:#fca5a5}
+#gen code{font-size:12px}
+#banner{margin:0 20px 10px;padding:8px 12px;border-radius:6px;background:#fef3c7;color:#78350f;display:flex;gap:10px;align-items:center}
+.code{border-top:1px solid var(--rule);background:var(--panel)}
+.code-head{display:flex;align-items:center;gap:10px;padding:8px 20px 0;font-size:12px;color:var(--dim)}
+.code-head b{color:var(--ink);font-weight:600}
+.editor{display:flex;margin:8px 20px 20px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;overflow:hidden}
+.editor:focus-within{border-color:var(--ink)}
+#gutter{padding:10px 8px 10px 12px;text-align:right;color:#9ca3af;user-select:none;font:13px/1.55 ui-monospace,"JetBrains Mono",Menlo,monospace;background:#fafafa;border-right:1px solid var(--rule);white-space:pre}
+#gutter .bad{color:#b42300;font-weight:700}
+textarea{flex:1;border:0;outline:0;resize:none;padding:10px 12px;font-size:13px;line-height:1.55;color:var(--ink);background:#fff;overflow:hidden;white-space:pre;tab-size:2}
+details{margin:0 20px 20px;font-size:13px;color:var(--dim)}
+details table{border-collapse:collapse;margin-top:6px}
+details td{padding:2px 14px 2px 0;vertical-align:top}
+details code{color:var(--ink);background:#eef2f7;padding:0 4px;border-radius:3px}
+</style>
+<script>/*CONFIG*/</script>
+<script src="/vendor/wavedrom-skin.js"></script>
+<script src="/vendor/wavedrom.min.js"></script>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <span id="status" class="status"></span>
+  <span class="spacer"></span>
+  <label class="status">size <select id="zoom" title="Waveform size">
+    <option value="fit">fit width</option><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+  </select></label>
+  <button id="revert" disabled title="Discard your edits and reload the file">Revert</button>
+  <button id="save" class="primary" disabled title="Write the file (Ctrl+S)">Save</button>
+</header>
+<div id="banner" hidden><span>The file changed on disk (an agent edited it) while you have unsaved edits.</span>
+  <button id="take-disk">Load theirs</button><button id="keep-mine">Keep mine</button></div>
+<div id="gen" hidden></div>
+<div id="wave"></div>
+<section class="code" id="code-sec">
+  <div class="code-head"><b>WaveDrom source</b><span>edits re-render live · Ctrl+S saves · Tab indents</span></div>
+  <div class="editor"><div id="gutter"></div><textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea></div>
+  <details><summary>WaveDrom cheat sheet</summary>
+    <table>
+      <tr><td><code>p</code> <code>n</code> <code>P</code> <code>N</code></td><td>clock (pos / neg edge, with arrow)</td></tr>
+      <tr><td><code>0</code> <code>1</code> <code>x</code> <code>z</code></td><td>low, high, unknown, high-Z</td></tr>
+      <tr><td><code>.</code></td><td>repeat the previous state for one more cycle</td></tr>
+      <tr><td><code>=</code> <code>2</code>–<code>9</code></td><td>bus value (colours 2–9), labels from <code>"data": [...]</code></td></tr>
+      <tr><td><code>|</code></td><td>gap</td></tr>
+      <tr><td><code>[ "group", {...}, ... ]</code></td><td>group signals under a label</td></tr>
+      <tr><td><code>"node": ".a..b"</code> + <code>"edge": ["a~>b label"]</code></td><td>arrows between events</td></tr>
+      <tr><td><code>"config": {"hscale": 2}</code></td><td>wider cycles; <code>"head"/"foot": {"text": "...", "tick": 0}</code> titles and cycle numbers</td></tr>
+      <tr><td><code>"phase": 0.5</code>, <code>"period": 2</code></td><td>per-signal shift and stretch</td></tr>
+    </table>
+  </details>
+</section>
+<script src="/static/wave.js"></script>
+</body>
+</html>

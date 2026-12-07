@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>doc</title>
+<!-- Markdown / LaTeX views rendered exactly as the viewer lays them out (same width, padding, fonts), so the
+     server can screenshot them and flatten the user's ink on top for agents. -->
+<link rel="stylesheet" href="/vendor/katex.min.css">
+<style>
+html,body{margin:0;background:#fff}
+.doc{width:1200px;box-sizing:border-box;padding:40px 56px;color:#111;background:#fff;font-size:16px;line-height:1.6;font-family:Inter,system-ui,sans-serif}
+.doc table{border-collapse:collapse}.doc th,.doc td{border:1px solid #ddd;padding:5px 10px}
+.doc pre{background:#f4f4f5;padding:12px;border-radius:8px;overflow-x:auto}.doc code{background:#f1f2f4;color:#111}
+</style>
+<script>/*CONFIG*/</script>
+<script src="/vendor/marked.min.js"></script>
+<script src="/vendor/katex.min.js"></script>
+</head>
+<body><div class="doc" id="doc"></div>
+<script>
+const CFG = window.ARTIFACTS_CONFIG, el = document.getElementById('doc');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const unesc = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+if (CFG.kind === 'markdown') {        // same as app.js renderMathIn
+  el.innerHTML = marked.parse(CFG.text);
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), nodes = [];
+  while (walker.nextNode()) if (/\$/.test(walker.currentNode.nodeValue) && !walker.currentNode.parentElement.closest('code,pre')) nodes.push(walker.currentNode);
+  for (const n of nodes) {
+    const html = esc(n.nodeValue)
+      .replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => katex.renderToString(unesc(t), { displayMode: true, throwOnError: false }))
+      .replace(/\$([^$\n]+?)\$/g, (_, t) => katex.renderToString(unesc(t), { throwOnError: false }));
+    const span = document.createElement('span'); span.innerHTML = html; n.replaceWith(span);
+  }
+} else {
+  const m = CFG.text.match(/\\begin\{document\}([\s\S]*)\\end\{document\}/);
+  const t = (m ? m[1] : CFG.text).trim().replace(/^\$\$|\$\$$/g, '').replace(/^\\\[|\\\]$/g, '');
+  katex.render(t, el, { displayMode: true, throwOnError: false });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 250" width="1180" height="250" font-family="Inter, Helvetica, Arial, sans-serif" role="img" aria-label="MAC pipeline datapath with live stage contents">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+  </defs>
+  <rect width="1180" height="250" fill="#ffffff"/>
+  <!-- input port -->
+  <text x="20" y="40" font-size="13" font-weight="600" fill="#14161a">s_axis</text>
+  <circle cx="34" cy="62" r="7" data-fill="v('in.tvalid') ? '#16a34a' : '#e5e7eb'"/><text x="48" y="66" font-size="12" fill="#475569">tvalid</text>
+  <circle cx="34" cy="86" r="7" data-fill="v('in.tready') ? '#16a34a' : '#e11d48'"/><text x="48" y="90" font-size="12" fill="#475569">tready</text>
+  <line x1="100" y1="140" x2="150" y2="140" stroke="#334155" stroke-width="2" marker-end="url(#ah)"/>
+  <!-- stages: IN (skid), MUL, ADD, OUT -->
+  <g>
+    <rect x="152" y="100" width="170" height="80" rx="10" stroke="#0e7490" stroke-width="2" data-fill="s('IN') ? color(s('IN')) : '#f1f5f9'"/>
+    <text x="237" y="92" text-anchor="middle" font-size="13" font-weight="700" fill="#14161a">IN · skid ×2</text>
+    <text x="237" y="147" text-anchor="middle" font-size="20" font-weight="700" fill="#ffffff" data-text="s('IN') ? s('IN').label : ''"/>
+  </g>
+  <line x1="322" y1="140" x2="392" y2="140" stroke="#334155" stroke-width="2" marker-end="url(#ah)"/>
+  <g>
+    <rect x="394" y="100" width="170" height="80" rx="10" stroke="#b45309" stroke-width="2" data-fill="s('MUL') ? color(s('MUL')) : '#f1f5f9'"/>
+    <text x="479" y="92" text-anchor="middle" font-size="13" font-weight="700" fill="#14161a">MUL · DSP48 × lanes</text>
+    <text x="479" y="147" text-anchor="middle" font-size="20" font-weight="700" fill="#ffffff" data-text="s('MUL') ? s('MUL').label : ''"/>
+  </g>
+  <line x1="564" y1="140" x2="634" y2="140" stroke="#334155" stroke-width="2" marker-end="url(#ah)"/>
+  <g>
+    <rect x="636" y="100" width="170" height="80" rx="10" stroke="#15803d" stroke-width="2" data-fill="s('ADD') ? color(s('ADD')) : '#f1f5f9'"/>
+    <text x="721" y="92" text-anchor="middle" font-size="13" font-weight="700" fill="#14161a">ADD · adder tree</text>
+    <text x="721" y="147" text-anchor="middle" font-size="20" font-weight="700" fill="#ffffff" data-text="s('ADD') ? s('ADD').label : ''"/>
+    <text x="721" y="205" text-anchor="middle" font-size="12" fill="#475569" data-text="v('acc') != null ? 'acc = ' + hex(v('acc')) : ''"/>
+  </g>
+  <line x1="806" y1="140" x2="876" y2="140" stroke="#334155" stroke-width="2" marker-end="url(#ah)"/>
+  <g>
+    <rect x="878" y="100" width="170" height="80" rx="10" stroke="#b91c1c" stroke-width="2" data-fill="s('OUT') ? color(s('OUT')) : '#f1f5f9'"/>
+    <text x="963" y="92" text-anchor="middle" font-size="13" font-weight="700" fill="#14161a">OUT · requant</text>
+    <text x="963" y="147" text-anchor="middle" font-size="20" font-weight="700" fill="#ffffff" data-text="s('OUT') ? s('OUT').label : ''"/>
+  </g>
+  <line x1="1048" y1="140" x2="1098" y2="140" stroke="#334155" stroke-width="2" marker-end="url(#ah)"/>
+  <!-- output port -->
+  <text x="1104" y="40" font-size="13" font-weight="600" fill="#14161a">m_axis</text>
+  <circle cx="1112" cy="62" r="7" data-fill="v('out.tvalid') ? '#16a34a' : '#e5e7eb'"/><text x="1124" y="66" font-size="12" fill="#475569">tvalid</text>
+  <circle cx="1112" cy="86" r="7" data-fill="v('out.tready') ? '#16a34a' : '#e11d48'"/><text x="1124" y="90" font-size="12" fill="#475569">tready</text>
+  <text x="1104" y="146" font-size="15" font-weight="700" fill="#14161a" data-text="v('out.tdata') != null ? hex(v('out.tdata')) : ''"/>
+  <!-- global stall banner -->
+  <rect x="394" y="214" width="412" height="26" rx="13" fill="#ffe4dc" data-show="v('stall')"/>
+  <text x="600" y="232" text-anchor="middle" font-size="13" font-weight="700" fill="#b42300" data-show="v('stall')">STALL: tready low, pipeline frozen</text>
+</svg>

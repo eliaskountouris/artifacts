@@ -1,0 +1,35 @@
+title: INT8 MAC engine (Zynq-7020)
+subtitle: 4 x DSP48E1 lanes · 150 MHz target · AXI-Stream in/out
+regs: true
+stages:
+  - name: INGEST
+    blocks:
+      - {id: axis_in, name: "AXIS slave", kind: io, latency: 1, note: "64b"}
+      - {id: fifo, name: "skid FIFO", kind: fifo, latency: 1}
+  - name: FETCH
+    blocks:
+      - {id: wbram, name: "weight BRAM", kind: mem, latency: 2, note: "RAMB36 x2"}
+      - {id: unpack, name: "unpack 8x8b", kind: logic, latency: 1}
+  - name: MAC
+    latency: 3
+    blocks:
+      - {id: dsp, name: "DSP48E1 x4", kind: dsp, latency: 3, note: "A*B+P"}
+      - {id: ctrl, name: "lane ctrl FSM", kind: ctrl, latency: 1}
+  - name: REDUCE
+    blocks:
+      - {id: tree, name: "adder tree", kind: logic, latency: 2, note: "4->1"}
+  - name: EGRESS
+    blocks:
+      - {id: quant, name: "requant + clip", kind: logic, latency: 1}
+      - {id: axis_out, name: "AXIS master", kind: io, latency: 1}
+signals:
+  - {from: axis_in, to: unpack, label: act, width: 64}
+  - {from: fifo, to: wbram, label: addr}
+  - {from: wbram, to: dsp, label: wgt, width: 32}
+  - {from: unpack, to: dsp, label: act, width: 32}
+  - {from: ctrl, to: dsp, label: opmode}
+  - {from: dsp, to: tree, label: psum, width: 4x48}
+  - {from: tree, to: quant, label: acc, width: 48}
+  - {from: quant, to: axis_out, label: out, width: 8}
+  - {from: tree, to: dsp, kind: feedback, label: "accumulate (PCIN)"}
+  - {from: axis_out, to: fifo, kind: feedback, label: "tready backpressure"}

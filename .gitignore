@@ -1,0 +1,19 @@
+# User data: artifacts, drawings, editor key, share tokens. Never committed.
+workspace/
+
+# Fetched by vendor.sh (the server falls back to the CDN without it)
+static/vendor/
+
+# Python
+__pycache__/
+*.pyc
+.rtl-venv/
+.venv/
+
+# Atomic-write temp files
+.*.tmp
+
+# Local agent/editor state
+.claude/settings.local.json
+*.swp
+.DS_Store

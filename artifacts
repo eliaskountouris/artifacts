@@ -1,0 +1,576 @@
+#!/usr/bin/env python3
+"""artifacts - CLI for the artifacts workspace (for agents and humans).
+
+Artifacts are grouped in projects: workspace/projects/<project>/<id>/. Ids are unique across projects.
+
+  artifacts projects                                list projects
+  artifacts project new NAME [--title T] [-d DESC] [--link DIR] [--repo DIR]
+                                                    create a project; --link keeps its artifacts in DIR
+                                                    (e.g. <repo>/artifacts) through a symlink
+  artifacts new "Title" [-d DESC] [--project P] [--tag T] [--blank]   create; prints id + dir
+                                                    (project defaults to the git repo you're in, else scratch)
+  artifacts ls [--project P]                        list artifacts by project, newest activity first
+  artifacts mv ID PROJECT                           move an artifact (and its drawings) to another project
+  artifacts rm ID [VIEW] | project rm NAME          move to workspace/.trash (only when the user asks)
+  artifacts trash | restore ENTRY                   list / restore deleted views, artifacts, projects
+  artifacts link ID [VIEW] [--editor] [--revoke]    viewer link (read-only, this artifact only) or editor link
+  artifacts serve [--port N] [--lan]                run the viewer; --lan lets others open your links
+  artifacts look [ID [VIEW]] [--all]               the user's latest drawings as image paths to open
+  artifacts search WORDS... [--project P]           find artifacts: title, description, tags, view names,
+                                                    README.md and notes must contain every word
+  artifacts path ID | url ID | show ID              directory / viewer URL / details
+  artifacts add ID FILE [--as NAME] [--main]        copy a file in as a view
+  artifacts main ID VIEW                            set the view that opens first
+  artifacts snapshot ID VIEW [--tab T] [--frame N] [-o OUT.png] [--width W --height H]
+                                                    render a view to PNG so you can look at it
+  artifacts link-model ID MODEL.py CLASS [--as NAME.sim.py]
+                                                    show a model from your project repo as an animated view
+  artifacts run ID VIEW [-p k=v ...] [--check]      run a model view (prints summary with --check)
+  artifacts dump ID VIEW                            a .drawio view as text (boxes, edges) to see user edits
+  artifacts feedback ID                             rebuild + print FEEDBACK.md (drawings, pastes, ink, comments)
+  artifacts inbox [--since ISO] [--project P] [--artifact ID]   recent user actions
+  artifacts ink [ID] [--pending]                    handwriting captures (all artifacts if no ID)
+  artifacts set-latex ID INK_ID 'LATEX'             write the transcription for a capture
+  artifacts wave ID [VIEW] [--from N --to M] [--signals a,b] [-o NAME.wave.json] [--stdout] [--check]
+                                                    WaveDrom JSON generated from a model run
+  artifacts rtl ID --top TOP [--drawio] [--scaffold] [-- slang args]
+                                                    slang elaboration + schematics into <artifact>/rtl/
+  artifacts guide [TOPIC]                           the agent contract (AGENTS.md), or one section
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "scripts"))
+import artlib as A  # noqa: E402
+
+
+def need(aid):
+    try:
+        return A.art_dir(aid)
+    except (FileNotFoundError, ValueError):
+        sys.exit(f"no artifact {aid!r} (try: artifacts ls)")
+
+
+def git_top(cwd=None):
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True,
+                             text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return top if top and Path(top).resolve() != A.REPO else None
+
+
+def cmd_new(a):
+    if a.project:
+        project = A.slugify(a.project)
+        A.ensure_project(project)
+    else:
+        top = git_top()
+        project = A.slugify(Path(top).name) if top else A.DEFAULT_PROJECT
+        if top and not (A.PROJECTS / project / "project.json").exists():
+            A.ensure_project(project, title=Path(top).name, repo=top)
+    aid = A.create_artifact(a.title, a.description or "", a.tag, blank=a.blank, project=project)
+    print(aid)
+    print(A.art_dir(aid))
+
+
+def cmd_ls(a):
+    rows = A.list_artifacts(A.slugify(a.project) if a.project else None)
+    by = {}
+    for m in rows:
+        by.setdefault(m["project"], []).append(m)
+    if not rows:
+        print("(no artifacts)")
+    for proj, ms in by.items():
+        print(f"[{proj}]")
+        for m in ms:
+            print(f"  {m['id']:34s} {m.get('title', '')[:48]:48s} main={m.get('main')}")
+
+
+def cmd_search(a):
+    hits = A.search_artifacts(" ".join(a.words), A.slugify(a.project) if a.project else None)
+    if not hits:
+        print("(no matches)")
+    for m in hits:
+        desc = m.get("description") or next((l.strip("# ").strip() for l in m.get("readme", "").splitlines() if l.strip()), "")
+        print(f"{m['id']:34s} [{m['project']}] {m.get('title', '')[:40]:40s} {desc[:60]}")
+
+
+def cmd_projects(a):
+    ps = A.list_projects()
+    if not ps:
+        print("(no projects)")
+    for p in ps:
+        extra = f"  repo={p['repo']}" if p.get("repo") else ""
+        extra += "  (linked)" if p["linked"] else ""
+        print(f"{p['name']:24s} {p['count']:3d} artifacts  {p['title'][:30]:30s} {p['dir']}{extra}")
+
+
+def cmd_project_new(a):
+    name = A.slugify(a.name)
+    if (A.PROJECTS / name).exists():
+        sys.exit(f"project {name!r} already exists")
+    d = A.ensure_project(name, title=a.title or a.name, description=a.description or "", repo=a.repo, link=a.link)
+    print(name)
+    print(d.resolve())
+
+
+def cmd_mv(a):
+    need(a.id)
+    print(A.move_artifact(a.id, A.slugify(a.project)))
+
+
+def cmd_rm(a):
+    need(a.id)
+    entry = A.trash_view(a.id, a.view) if a.view else A.trash_artifact(a.id)
+    print(f"moved to trash: {entry}  (artifacts restore {entry})")
+
+
+def cmd_project_rm(a):
+    entry = A.trash_project(a.name)
+    print(f"moved to trash: {entry}  (artifacts restore {entry})")
+
+
+def cmd_trash(a):
+    for t in A.list_trash():
+        what = {"view": f"{t['name']} in {t.get('artifact')}", "artifact": f"{t['name']} ({t.get('title') or ''}) from {t.get('project')}",
+                "project": f"{t['name']} ({len(t.get('artifacts') or [])} artifacts)"}.get(t["kind"], t["name"])
+        print(f"{t['entry']:<52} {t['kind']:<9} {what}")
+
+
+def cmd_restore(a):
+    info = A.restore(a.entry)
+    print(f"restored {info['kind']} {info['name']}")
+
+
+def cmd_path(a):
+    print(need(a.id))
+
+
+def cmd_url(a):
+    print(f"http://127.0.0.1:{A.PORT}/#{a.id}")
+
+
+def cmd_link(a):
+    need(a.id)
+    if a.revoke:
+        A.revoke_share(a.id)
+    links = A.links(a.id)
+    print(links["editor" if a.editor else "viewer"] + (f"#{a.view}" if a.view else ""))
+    if a.editor:
+        print(f"(on another machine, open {links['signin']} once first)", file=sys.stderr)
+    if links["viewer"].startswith("http://127.0.0.1"):
+        print("(localhost only: run `artifacts serve --lan` so others can open it)", file=sys.stderr)
+
+
+def cmd_show(a):
+    d = need(a.id)
+    print(json.dumps(A.read_meta(a.id), indent=2))
+    print(f"\ndir: {d}\nurl: http://127.0.0.1:{A.PORT}/#{a.id}\n\nviews:")
+    for v in A.list_views(a.id):
+        tabs = ", ".join(f"#{t}" if t else "page" for t in v["tabs"])
+        print(f"  {v['name']:36s} [{v['kind']}]" + (f"  drawings: {tabs}" if tabs else ""))
+    inks = A.ink_items(a.id)
+    if inks:
+        print("\nink:")
+        for i in inks:
+            print(f"  {i['id']}  {d / i['png']}  ->  {i['latex'] or 'PENDING'}")
+    c = d / "comments.md"
+    if c.exists() and c.read_text().strip():
+        print("\ncomments:\n" + c.read_text())
+
+
+def cmd_add(a):
+    d = need(a.id)
+    src = Path(a.file)
+    name = a.as_ or src.name
+    if not A.view_kind(name):
+        sys.exit(f"{name}: not a viewable type (.html .drawio .sim.py .wave.json .svg .png .md ...)")
+    dst = A.safe_join(d, name)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+    meta = A.read_meta(a.id)
+    if a.main or not meta.get("main") or meta.get("main") == "canvas.svg":
+        meta["main"] = name
+    A.write_meta(a.id, meta)
+    A.log_event(a.id, "agent-add", file=name)
+    print(dst)
+
+
+def cmd_main(a):
+    need(a.id)
+    meta = A.read_meta(a.id)
+    meta["main"] = a.view
+    A.write_meta(a.id, meta)
+
+
+def cmd_snapshot(a):
+    d = need(a.id)
+    kind = A.view_kind(a.view)
+    if not kind:
+        sys.exit(f"not a view: {a.view}")
+    out = Path(a.out or tempfile.mkstemp(prefix=f"{a.id}-", suffix=".png")[1])
+    src = d / a.view
+    if kind == "image":
+        shutil.copyfile(src, out)
+    elif kind == "svg":
+        if not shutil.which("rsvg-convert"):
+            sys.exit("rsvg-convert not installed")
+        subprocess.run(["rsvg-convert", "-b", "white", "-o", str(out), str(src)], check=True)
+    elif kind in A.FRAME_KINDS:
+        if not A.server_up():
+            sys.exit("start the viewer first (artifacts serve): HTML/draw.io/model snapshots are rendered through it")
+        if kind == "sim" and not (d / "sim" / f"{A.layer_key(a.view)}.last.json").exists():
+            cmd_run(argparse.Namespace(id=a.id, view=a.view, param=[], check=False, quiet=True))
+        w = a.width or (1400 if kind in ("drawio", "wavedrom") else 1280)
+        h = a.height or (1400 if kind == "html" else 1000)
+        A.screenshot(A.view_url(a.id, a.view, a.tab or "", frame=a.frame), out, w, h)
+    else:
+        sys.exit(f"no rasteriser for {kind} views; open the viewer instead: artifacts url {a.id}")
+    print(out)
+
+
+SHIM = '''"""Animated view of {cls} from {model}. The model stays in your project; this file only points at it."""
+import sys
+sys.path.insert(0, {dir!r})
+from {mod} import {cls}
+from artsim import run_cli
+
+if __name__ == "__main__":
+    run_cli({cls})
+'''
+
+
+def cmd_link_model(a):
+    d = need(a.id)
+    model = Path(a.model).resolve()
+    if not model.exists():
+        sys.exit(f"no such file: {model}")
+    name = a.as_ or f"{model.stem}.sim.py"
+    if not name.endswith(".sim.py"):
+        sys.exit("--as must end in .sim.py")
+    (d / name).write_text(SHIM.format(cls=a.cls, model=model, dir=str(model.parent), mod=model.stem))
+    meta = A.read_meta(a.id)
+    if not meta.get("main") or meta["main"] == "canvas.svg":
+        meta["main"] = name
+        A.write_meta(a.id, meta)
+    A.log_event(a.id, "agent-add", file=name, model=str(model))
+    cmd_run(argparse.Namespace(id=a.id, view=name, param=[], check=True, quiet=False))
+    print(d / name)
+
+
+def cmd_run(a):
+    d = need(a.id)
+    params = {}
+    for kv in a.param:
+        k, _, v = kv.partition("=")
+        params[k] = v
+    trace = json.loads(A.run_model(a.id, a.view, ["--params", json.dumps(params)]))
+    (d / "sim").mkdir(exist_ok=True)
+    A.atomic_write(d / "sim" / f"{A.layer_key(a.view)}.last.json",
+                   json.dumps({"view": a.view, "time": A.now(), "params": trace["meta"]["params"], "trace": trace}))
+    s = trace["summary"]
+    if not getattr(a, "quiet", False):
+        print(f"{trace['meta']['name']}: {trace['meta']['cycles']} cycles, {s['checks']} checks, {s['failures']} failed")
+        for f in [c for c in trace["checks"] if not c["ok"]][:20]:
+            print(f"  FAIL @cycle {f['c']}: {f['msg']}")
+    if a.check and s["failures"]:
+        sys.exit(1)
+
+
+def cmd_dump(a):
+    d = need(a.id)
+    import drawio
+    print(drawio.dump(d / a.view))
+
+
+def cmd_feedback(a):
+    need(a.id)
+    print(A.write_feedback(a.id).read_text())
+
+
+def cmd_look(a):
+    """What the user drew, as images to open: newest first, across all artifacts unless an ID is given."""
+    if a.id:
+        need(a.id)
+    layers = A.drawn_layers(a.id, a.view)
+    if not layers:
+        print("(no drawings" + (f" on {a.id}" if a.id else "") + ")")
+        return
+    if not a.all:
+        newest = layers[0]["artifact"]
+        layers = [l for l in layers if l["artifact"] == newest]
+    layers = layers[: a.n]
+    print("Open each image below (Read tool): it is the page as the user saw it, with their ink on top.")
+    seen = None
+    for l in layers:
+        if l["artifact"] != seen:
+            seen = l["artifact"]
+            print(f"\n# {l['title']}  [{l['project']}/{l['artifact']}]\ndir: {l['dir']}")
+        where = l["view"] + (f" #{l['tab']}" if l["tab"] else "")
+        print(f"- {where}  ({l['kind']}, {l['strokes']} strokes, {l['updated']})")
+        print(f"  image: {l['image']}" + ("" if l["composite"] else "   (ink only: page composite not rendered yet)")
+              + ("   (composite older than the last stroke save: re-run in a few seconds)" if l["stale"] else ""))
+        for n in l["notes"]:
+            print(f"  text note: {n!r}")
+        if l["state"]:
+            print(f"  drawn at view state: {json.dumps(l['state'])}")
+        tex = A.latex_items(l["artifact"]).get(l["view"])
+        if tex and tex.get("has_tex"):
+            print(f"  latex: {l['dir']}/tex/{tex['key']}.tex")
+    print(f"\nmore context: artifacts feedback {layers[0]['artifact']}" + ("" if a.all else "   (other artifacts: --all)"))
+
+
+def cmd_inbox(a):
+    evs = A.read_events(a.since, a.artifact, a.limit, A.slugify(a.project) if a.project else None)
+    if not evs:
+        print("(no events)")
+    for e in evs:
+        rest = {k: v for k, v in e.items() if k not in ("time", "artifact", "type", "project")}
+        print(f"{e['time']}  {(e.get('project') or '-')[:16]:16s} {e['artifact']:28s} {e['type']:14s} {json.dumps(rest) if rest else ''}")
+
+
+def cmd_ink(a):
+    ids = [a.id] if a.id else [m["id"] for m in A.list_artifacts()]
+    n = 0
+    for aid in ids:
+        d = need(aid)
+        for i in A.ink_items(aid):
+            if a.pending and i["latex"]:
+                continue
+            n += 1
+            print(f"{aid}  {i['id']}  {d / i['png']}  status={i['status']}  latex={i['latex']!r}")
+    if not n:
+        print("(no pending handwriting)" if a.pending else "(no handwriting captures)")
+
+
+def cmd_set_latex(a):
+    d = need(a.id)
+    if not (d / "ink" / f"{a.ink_id}.png").exists():
+        sys.exit(f"no capture {a.ink_id}")
+    A.atomic_write(d / "ink" / f"{a.ink_id}.tex", a.latex.strip() + "\n")
+    info_p = d / "ink" / f"{a.ink_id}.json"
+    info = json.loads(info_p.read_text()) if info_p.exists() else {}
+    info.update(status="done", backend="agent", error=None)
+    A.atomic_write(info_p, json.dumps(info))
+    A.log_event(a.id, "ink-converted", ink=a.ink_id, backend="agent")
+    A.write_feedback(a.id)
+
+
+def _sim_view(aid, view):
+    if view:
+        return view
+    sims = [v["name"] for v in A.list_views(aid) if v["kind"] == "sim"]
+    if len(sims) != 1:
+        sys.exit(f"give the model view ({', '.join(sims) or 'none found'})")
+    return sims[0]
+
+
+def cmd_wave(a):
+    """WaveDrom JSON generated from a model run by trace2wave (deterministic, with provenance)."""
+    need(a.id)
+    if a.check:
+        bad = 0
+        for r in A.check_waves(a.id):
+            print(f"{r['status']:12} {r['file']}" + (f"  {r['error']}" if r.get("error") else ""))
+            bad += r["status"] not in ("ok", "hand-written")
+        sys.exit(1 if bad else 0)
+    view = _sim_view(a.id, a.view)
+    params = {}
+    for kv in a.param:
+        k, _, v = kv.partition("=")
+        try:
+            params[k] = json.loads(v)
+        except ValueError:
+            params[k] = v
+    kw = dict(params=params, start=a.start, end=a.end, signals=a.signals.split(",") if a.signals else None,
+              stages=not a.no_stages, cycles=a.cycles)
+    if a.stdout:
+        w = A.generate_wave(a.id, view, **kw)
+        print(json.dumps(w, indent=1, ensure_ascii=False))
+        return
+    p = A.write_wave(a.id, view, a.out, **kw)
+    w = json.loads(p.read_text())
+    print(f"{p}  ({w['artsim']['model']}, cycles {w['artsim']['cycles'][0]}-{w['artsim']['cycles'][1] - 1}, "
+          f"{sum(1 for _ in _lanes(w['signal']))} lanes)")
+
+
+def _lanes(items):
+    for it in items:
+        if isinstance(it, list):
+            yield from _lanes(it[1:])
+        elif isinstance(it, dict) and "wave" in it:
+            yield it
+
+
+def cmd_rtl(a):
+    """Elaborate SystemVerilog with slang: hierarchy, ports, registers, FSMs, per-module schematics -> rtl/."""
+    d = need(a.id)
+    py = A.REPO / ".rtl-venv" / "bin" / "python"
+    if not py.exists():
+        sys.exit(f"pyslang venv missing: python3 -m venv {A.REPO / '.rtl-venv'} && {py} -m pip install -r {A.REPO / 'requirements-rtl.txt'}")
+    out = d / "rtl"
+    args = list(a.slang)
+    if not any(x.endswith((".sv", ".v", ".svh", ".vh")) for x in args) and not {"-f", "-F", "-C"} & set(args):
+        srcs = sorted(str(p) for p in out.glob("*.sv")) + sorted(str(p) for p in out.glob("*.v"))
+        if not srcs:
+            sys.exit(f"no sources: pass .sv files / slang args, or put them in {out}")
+        args += srcs
+    if a.top:
+        args = ["--top", a.top] + args
+    r = subprocess.run([str(py), str(A.REPO / "scripts" / "rtl.py"), "elab", str(out), *args], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(r.stderr[-3000:] or r.stdout[-3000:])
+    info = json.loads(r.stdout.strip().splitlines()[-1])
+    st = json.loads(Path(info["json"]).read_text())
+    top = st["top"]
+    sys.path.insert(0, str(A.REPO / "scripts"))
+    import schematic
+    for mod, sc in st.get("schematics", {}).items():
+        if sc.get("nodes"):
+            schematic.to_drawio(sc, out / f"{mod}.schematic.drawio", title=mod)
+    if a.drawio:
+        name = f"{top}.rtl.drawio"
+        schematic.to_drawio(st["schematics"][top], d / name, title=f"{top} (slang)")
+        print(f"view: {d / name}")
+    if a.scaffold:
+        target = d / f"{top}_model.py"
+        if target.exists():
+            sys.exit(f"exists, not overwriting: {target}")
+        subprocess.run([str(py), str(A.REPO / "scripts" / "rtl.py"), "scaffold", info["json"], str(target)], check=True)
+        print(f"scaffold: {target}")
+    A.log_event(a.id, "rtl-elab", top=top, instances=info["instances"], errors=info["errors"])
+    print(f"{top}: {info['instances']} instances, {info['errors']} errors, {info['warnings']} warnings")
+    print(f"  structure:  {info['md']}")
+    print(f"  json:       {info['json']}   (schematics for: {', '.join(st.get('schematics', {}))})")
+    bad = {m: sc["error"] for m, sc in st.get("schematics", {}).items() if sc.get("error")}
+    for m, e in bad.items():
+        print(f"  schematic FAILED for {m}: {e}")
+    seen = {}
+    for dgn in st["diagnostics"]:
+        seen.setdefault((dgn.get("file"), dgn.get("line"), dgn.get("msg")), dgn)
+    for dgn in list(seen.values())[:15]:
+        print(f"  {dgn['severity']}: {Path(dgn.get('file', '')).name}:{dgn.get('line', '')} {dgn.get('msg', '')} [{dgn.get('code', '')}]")
+    print("The model player shows these schematics (Structure) when the model sets rtl_top = "
+          f"\"{top}\"; name probes after RTL nets (or map them in `rtl = {{probe: net}}`).")
+
+
+GUIDE_TOPICS = {"quick": "quick start", "start": "quick start", "workflow": "workflow", "views": "view types",
+                "html": "html pages", "pages": "html pages", "diagrams": "diagrams", "drawio": "diagrams",
+                "models": "hardware models", "model": "hardware models", "artsim": "hardware models",
+                "waveforms": "waveforms", "wave": "waveforms", "wavedrom": "waveforms", "rtl": "rtl and schematics",
+                "schematic": "rtl and schematics", "feedback": "reading the user's feedback", "drawings": "reading the user's feedback",
+                "latex": "handwriting and latex", "handwriting": "handwriting and latex", "revising": "revising",
+                "dev": "part 2: developing this repo", "repo": "part 2: developing this repo"}
+
+
+def cmd_guide(a):
+    """Print AGENTS.md, or one section of it."""
+    text = (A.REPO / "AGENTS.md").read_text()
+    if not a.topic:
+        print(text)
+        return
+    want = GUIDE_TOPICS.get(a.topic.lower(), a.topic.lower())
+    lines, out, on, level = text.splitlines(), [], False, 0
+    for ln in lines:
+        m = re.match(r"^(#{1,2}) (.*)", ln)
+        if m:
+            if on and len(m.group(1)) <= level:
+                break
+            if not on and want in m.group(2).lower():
+                on, level = True, len(m.group(1))
+        if on:
+            out.append(ln)
+    if not out:
+        heads = [m.group(1) for m in re.finditer(r"^## (.*)$", text, re.M)]
+        sys.exit(f"no section matching {a.topic!r}. Topics: {', '.join(sorted(set(GUIDE_TOPICS)))}\nSections: {'; '.join(heads)}")
+    print("\n".join(out).rstrip())
+
+
+def cmd_serve(a):
+    os.execv(sys.executable, [sys.executable, str(A.REPO / "server.py"), "--port", str(a.port)] + (["--lan"] if a.lan else []))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    p = sp.add_parser("new"); p.add_argument("title"); p.add_argument("-d", "--description")
+    p.add_argument("--project"); p.add_argument("--tag", action="append"); p.add_argument("--blank", action="store_true")
+    p.set_defaults(f=cmd_new)
+    p = sp.add_parser("ls"); p.add_argument("--project"); p.set_defaults(f=cmd_ls)
+    p = sp.add_parser("projects"); p.set_defaults(f=cmd_projects)
+    p = sp.add_parser("search"); p.add_argument("words", nargs="+"); p.add_argument("--project"); p.set_defaults(f=cmd_search)
+    pp = sp.add_parser("project").add_subparsers(dest="pcmd", required=True)
+    p = pp.add_parser("new"); p.add_argument("name"); p.add_argument("--title"); p.add_argument("-d", "--description")
+    p.add_argument("--link", metavar="DIR"); p.add_argument("--repo", metavar="DIR"); p.set_defaults(f=cmd_project_new)
+    p = pp.add_parser("ls"); p.set_defaults(f=cmd_projects)
+    p = pp.add_parser("rm", help="move a project (and its artifacts) to the trash"); p.add_argument("name"); p.set_defaults(f=cmd_project_rm)
+    p = sp.add_parser("rm", help="move an artifact, or one of its views, to the trash (restorable; user-requested only)")
+    p.add_argument("id"); p.add_argument("view", nargs="?"); p.set_defaults(f=cmd_rm)
+    p = sp.add_parser("trash", help="list deleted views / artifacts / projects"); p.set_defaults(f=cmd_trash)
+    p = sp.add_parser("restore", help="restore a trash entry"); p.add_argument("entry"); p.set_defaults(f=cmd_restore)
+    p = sp.add_parser("mv"); p.add_argument("id"); p.add_argument("project"); p.set_defaults(f=cmd_mv)
+    for name, f in (("path", cmd_path), ("show", cmd_show), ("feedback", cmd_feedback), ("url", cmd_url)):
+        p = sp.add_parser(name); p.add_argument("id"); p.set_defaults(f=f)
+    p = sp.add_parser("add"); p.add_argument("id"); p.add_argument("file"); p.add_argument("--as", dest="as_")
+    p.add_argument("--main", action="store_true"); p.set_defaults(f=cmd_add)
+    p = sp.add_parser("main"); p.add_argument("id"); p.add_argument("view"); p.set_defaults(f=cmd_main)
+    p = sp.add_parser("snapshot"); p.add_argument("id"); p.add_argument("view"); p.add_argument("-o", "--out")
+    p.add_argument("--tab"); p.add_argument("--frame", type=int); p.add_argument("--width", type=int)
+    p.add_argument("--height", type=int); p.set_defaults(f=cmd_snapshot)
+    p = sp.add_parser("link-model"); p.add_argument("id"); p.add_argument("model"); p.add_argument("cls")
+    p.add_argument("--as", dest="as_"); p.set_defaults(f=cmd_link_model)
+    p = sp.add_parser("run"); p.add_argument("id"); p.add_argument("view")
+    p.add_argument("-p", "--param", action="append", default=[]); p.add_argument("--check", action="store_true")
+    p.set_defaults(f=cmd_run)
+    p = sp.add_parser("dump"); p.add_argument("id"); p.add_argument("view"); p.set_defaults(f=cmd_dump)
+    p = sp.add_parser("look"); p.add_argument("id", nargs="?"); p.add_argument("view", nargs="?")
+    p.add_argument("--all", action="store_true", help="every artifact with drawings, not just the newest")
+    p.add_argument("-n", type=int, default=12); p.set_defaults(f=cmd_look)
+    p = sp.add_parser("inbox"); p.add_argument("--since"); p.add_argument("--artifact"); p.add_argument("--project")
+    p.add_argument("--limit", type=int, default=40)
+    p.set_defaults(f=cmd_inbox)
+    p = sp.add_parser("ink"); p.add_argument("id", nargs="?"); p.add_argument("--pending", action="store_true"); p.set_defaults(f=cmd_ink)
+    p = sp.add_parser("set-latex"); p.add_argument("id"); p.add_argument("ink_id"); p.add_argument("latex"); p.set_defaults(f=cmd_set_latex)
+    p = sp.add_parser("serve"); p.add_argument("--port", type=int, default=A.PORT); p.add_argument("--lan", action="store_true")
+    p.set_defaults(f=cmd_serve)
+    p = sp.add_parser("link"); p.add_argument("id"); p.add_argument("view", nargs="?"); p.add_argument("--editor", action="store_true")
+    p.add_argument("--revoke", action="store_true"); p.set_defaults(f=cmd_link)
+    p = sp.add_parser("guide", help="the agent contract (AGENTS.md), or one section: models, waveforms, rtl, feedback ...")
+    p.add_argument("topic", nargs="?"); p.set_defaults(f=cmd_guide)
+    p = sp.add_parser("wave", help="WaveDrom JSON generated from a model run (never hand-write waveforms)")
+    p.add_argument("id"); p.add_argument("view", nargs="?"); p.add_argument("-p", "--param", action="append", default=[])
+    p.add_argument("--from", dest="start", type=int, default=0); p.add_argument("--to", dest="end", type=int)
+    p.add_argument("--signals", help="comma-separated probe names (default: all)"); p.add_argument("--no-stages", action="store_true")
+    p.add_argument("--cycles", type=int); p.add_argument("-o", "--out", help="NAME.wave.json")
+    p.add_argument("--stdout", action="store_true", help="print instead of writing a view")
+    p.add_argument("--check", action="store_true", help="regenerate every generated .wave.json and compare")
+    p.set_defaults(f=cmd_wave)
+    p = sp.add_parser("rtl", help="slang elaboration: structure + detailed schematics into <artifact>/rtl/")
+    p.add_argument("id"); p.add_argument("--top"); p.add_argument("--drawio", action="store_true", help="also add the top schematic as a draw.io view")
+    p.add_argument("--scaffold", action="store_true", help="write <top>_model.py, an artsim skeleton from the RTL")
+    p.add_argument("slang", nargs="*", help="files and slang args (-I, -D, -G, -f ...; put them after --); default rtl/*.sv")
+    p.set_defaults(f=cmd_rtl)
+    a, extra = ap.parse_known_args()
+    if extra and a.cmd != "rtl":
+        ap.error("unrecognized arguments: " + " ".join(extra))
+    if a.cmd == "rtl":
+        a.slang = [x for x in a.slang + extra if x != "--"]
+    A.ensure_layout()
+    try:
+        a.f(a)
+    except (RuntimeError, ValueError) as e:
+        sys.exit(str(e))
+
+
+if __name__ == "__main__":
+    main()
